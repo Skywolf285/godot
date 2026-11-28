@@ -115,7 +115,7 @@ void PrimitiveMesh::_update() const {
 
 			Vector2 *uv2w = uv2.ptrw();
 			for (int i = 0; i < uv.size(); i++) {
-				uv2w[i] = uv[i] * uv2_scale;
+				uv2w[i] = uv[i] * uv2_scale + Vector2(uv2_padding, uv2_padding) / (get_lightmap_size_hint() * 2.0);
 			}
 		}
 
@@ -425,6 +425,7 @@ void CapsuleMesh::create_mesh_array(Array &p_arr, const float radius, const floa
 	float vertical_length = radial_length * 2 + (height - 2.0 * radius) + p_uv2_padding; // total vertical length
 	float radial_v = radial_length / vertical_length; // v size of top and bottom section
 	float height_v = (height - 2.0 * radius) / vertical_length; // v size of height section
+	Vector2 half_padding = Vector2(p_uv2_padding / (radial_width + p_uv2_padding) * 0.5, p_uv2_padding / vertical_length * 0.5);
 
 	// Use LocalVector for operations and copy to Vector at the end to save the cost of CoW semantics which aren't
 	// needed here and are very expensive in such a hot loop. Use reserve to avoid repeated memory allocations.
@@ -486,7 +487,7 @@ void CapsuleMesh::create_mesh_array(Array &p_arr, const float radius, const floa
 			ADD_TANGENT(-z, 0.0, -x, 1.0)
 			uvs.push_back(Vector2(u, v * onethird));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u * radial_h, v * radial_v));
+				uv2s.push_back(Vector2(u * radial_h, v * radial_v) + half_padding);
 			}
 			point++;
 
@@ -533,7 +534,7 @@ void CapsuleMesh::create_mesh_array(Array &p_arr, const float radius, const floa
 			ADD_TANGENT(-z, 0.0, -x, 1.0)
 			uvs.push_back(Vector2(u, onethird + (v * onethird)));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u * radial_h, radial_v + (v * height_v)));
+				uv2s.push_back(Vector2(u * radial_h, radial_v + (v * height_v)) + half_padding);
 			}
 			point++;
 
@@ -585,7 +586,7 @@ void CapsuleMesh::create_mesh_array(Array &p_arr, const float radius, const floa
 			ADD_TANGENT(-z, 0.0, -x, 1.0)
 			uvs.push_back(Vector2(u, twothirds + v * onethird));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u * radial_h, radial_v + height_v + v * radial_v));
+				uv2s.push_back(Vector2(u * radial_h, radial_v + height_v + v * radial_v) + half_padding);
 			}
 			point++;
 
@@ -743,6 +744,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 	float width_v = size.x / total_v;
 	float height_v = size.y / total_v;
 	float depth_v = size.z / total_v;
+	Vector2 half_padding = Vector2(padding_h, padding_v) * 0.5;
 
 	Vector3 start_pos = size * -0.5;
 
@@ -792,7 +794,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(u, v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u2 * width_h, v2 * height_v));
+				uv2s.push_back(Vector2(u2 * width_h, v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -802,7 +804,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(-1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(twothirds + u, v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u2 * width_h, height_v + padding_v + (v2 * height_v)));
+				uv2s.push_back(Vector2(u2 * width_h, height_v + padding_v + (v2 * height_v)) + half_padding);
 			}
 			point++;
 
@@ -855,7 +857,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(0.0, 0.0, -1.0, 1.0);
 			uvs.push_back(Vector2(onethird + u, v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), v2 * height_v));
+				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -865,7 +867,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(0.0, 0.0, 1.0, 1.0);
 			uvs.push_back(Vector2(u, 0.5 + v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), height_v + padding_v + (v2 * height_v)));
+				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), height_v + padding_v + (v2 * height_v)) + half_padding);
 			}
 			point++;
 
@@ -918,7 +920,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(-1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(onethird + u, 0.5 + v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(u2 * width_h, ((height_v + padding_v) * 2.0) + (v2 * depth_v)));
+				uv2s.push_back(Vector2(u2 * width_h, ((height_v + padding_v) * 2.0) + (v2 * depth_v)) + half_padding);
 			}
 			point++;
 
@@ -928,7 +930,7 @@ void BoxMesh::create_mesh_array(Array &p_arr, Vector3 size, int subdivide_w, int
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(twothirds + u, 0.5 + v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), ((height_v + padding_v) * 2.0) + (v2 * width_v)));
+				uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), ((height_v + padding_v) * 2.0) + (v2 * width_v)) + half_padding);
 			}
 			point++;
 
@@ -1088,6 +1090,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 	float top_h = top_circumference / horizontal_length;
 	float bottom_h = bottom_circumference / horizontal_length;
 	float padding_h = p_uv2_padding / horizontal_length;
+	Vector2 half_padding = Vector2(padding_h * 0.5, padding_v * 0.5);
 
 	// Use LocalVector for operations and copy to Vector at the end to save the cost of CoW semantics which aren't
 	// needed here and are very expensive in such a hot loop. Use reserve to avoid repeated memory allocations.
@@ -1145,7 +1148,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 			ADD_TANGENT(z, 0.0, -x, 1.0)
 			uvs.push_back(Vector2(u, v * 0.5));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(center_h + (u - 0.5) * radius_h, v * height_v));
+				uv2s.push_back(Vector2(center_h + (u - 0.5) * radius_h, v * height_v) + half_padding);
 			}
 			point++;
 
@@ -1180,7 +1183,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 		ADD_TANGENT(1.0, 0.0, 0.0, 1.0)
 		uvs.push_back(Vector2(0.25, 0.75));
 		if (p_add_uv2) {
-			uv2s.push_back(Vector2(top_h, height_v + padding_v + MAX(top_v, bottom_v)));
+			uv2s.push_back(Vector2(top_h, height_v + padding_v + MAX(top_v, bottom_v)) + half_padding);
 		}
 		point++;
 
@@ -1205,7 +1208,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0)
 			uvs.push_back(Vector2(u, v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(top_h + (x * top_h), height_v + padding_v + MAX(top_v, bottom_v) + (z * top_v)));
+				uv2s.push_back(Vector2(top_h + (x * top_h), height_v + padding_v + MAX(top_v, bottom_v) + (z * top_v)) + half_padding);
 			}
 			point++;
 
@@ -1227,7 +1230,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 		ADD_TANGENT(1.0, 0.0, 0.0, 1.0)
 		uvs.push_back(Vector2(0.75, 0.75));
 		if (p_add_uv2) {
-			uv2s.push_back(Vector2(top_h + top_h + padding_h + bottom_h, height_v + padding_v + MAX(top_v, bottom_v)));
+			uv2s.push_back(Vector2(top_h + top_h + padding_h + bottom_h, height_v + padding_v + MAX(top_v, bottom_v)) + half_padding);
 		}
 		point++;
 
@@ -1252,7 +1255,7 @@ void CylinderMesh::create_mesh_array(Array &p_arr, float top_radius, float botto
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0)
 			uvs.push_back(Vector2(u, v));
 			if (p_add_uv2) {
-				uv2s.push_back(Vector2(top_h + top_h + padding_h + bottom_h + (x * bottom_h), height_v + padding_v + MAX(top_v, bottom_v) - (z * bottom_v)));
+				uv2s.push_back(Vector2(top_h + top_h + padding_h + bottom_h + (x * bottom_h), height_v + padding_v + MAX(top_v, bottom_v) - (z * bottom_v)) + half_padding);
 			}
 			point++;
 
@@ -1631,6 +1634,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 	float height_v = size.y / vertical_total;
 	float depth_v = size.z / vertical_total;
 	float padding_v = _uv2_padding / vertical_total;
+	Vector2 half_padding = Vector2(padding_h * 0.5, padding_v * 0.5);
 
 	// and start building
 
@@ -1694,7 +1698,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(offset_front + u, v));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(u2 * scale * width_h, v2 * height_v));
+				uv2s.push_back(Vector2(u2 * scale * width_h, v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -1704,7 +1708,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(-1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(twothirds + offset_back + u, v));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(u2 * scale * width_h, height_v + padding_v + v2 * height_v));
+				uv2s.push_back(Vector2(u2 * scale * width_h, height_v + padding_v + v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -1782,7 +1786,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(0.0, 0.0, -1.0, 1.0);
 			uvs.push_back(Vector2(onethird + u, v));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(width_h + padding_h + u2 * depth_h, v2 * height_v));
+				uv2s.push_back(Vector2(width_h + padding_h + u2 * depth_h, v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -1792,7 +1796,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(0.0, 0.0, 1.0, 1.0);
 			uvs.push_back(Vector2(u, 0.5 + v));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(width_h + padding_h + u2 * depth_h, height_v + padding_v + v2 * height_v));
+				uv2s.push_back(Vector2(width_h + padding_h + u2 * depth_h, height_v + padding_v + v2 * height_v) + half_padding);
 			}
 			point++;
 
@@ -1845,7 +1849,7 @@ void PrismMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(1.0, 0.0, 0.0, 1.0);
 			uvs.push_back(Vector2(twothirds + u, 0.5 + v));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(u2 * width_h, 2.0 * (height_v + padding_v) + v2 * depth_v));
+				uv2s.push_back(Vector2(u2 * width_h, 2.0 * (height_v + padding_v) + v2 * depth_v) + half_padding);
 			}
 			point++;
 
@@ -1997,6 +2001,7 @@ void SphereMesh::create_mesh_array(Array &p_arr, float radius, float height, int
 	float center_h = 0.5 * circumference / horizontal_length;
 
 	float height_v = scale * Math::PI / ((scale * Math::PI) + p_uv2_padding / radius);
+	Vector2 half_padding = Vector2(p_uv2_padding / horizontal_length * 0.5, (p_uv2_padding / (height * (is_hemisphere ? 1.0 : 0.5) * Math::PI + p_uv2_padding)) * 0.5);
 
 	// Use LocalVector for operations and copy to Vector at the end to save the cost of CoW semantics which aren't
 	// needed here and are very expensive in such a hot loop. Use reserve to avoid repeated memory allocations.
@@ -2063,7 +2068,7 @@ void SphereMesh::create_mesh_array(Array &p_arr, float radius, float height, int
 			uvs.push_back(Vector2(u, v));
 			if (p_add_uv2) {
 				float w_h = w * 2.0 * center_h;
-				uv2s.push_back(Vector2(center_h + ((u - 0.5) * w_h), v * height_v));
+				uv2s.push_back(Vector2(center_h + ((u - 0.5) * w_h), v * height_v) + half_padding);
 			}
 			point++;
 
@@ -2253,6 +2258,7 @@ void TorusMesh::_create_mesh_array(Array &p_arr) const {
 	float delta_h = (max_radius - min_radius) * Math::TAU / horizontal_total;
 
 	float height_v = radius * Math::TAU / (radius * Math::TAU + _uv2_padding);
+	Vector2 half_padding = Vector2(_uv2_padding / horizontal_total * 0.5, (_uv2_padding / (radius * Math::TAU + _uv2_padding)) * 0.5);
 
 	for (int i = 0; i <= rings; i++) {
 		int prevrow = (i - 1) * (ring_segments + 1);
@@ -2278,7 +2284,7 @@ void TorusMesh::_create_mesh_array(Array &p_arr) const {
 			ADD_TANGENT(normali.y, 0.0, -normali.x, 1.0);
 			uvs.push_back(Vector2(inci, incj));
 			if (_add_uv2) {
-				uv2s.push_back(Vector2(offset_h + inci * adj_h, incj * height_v));
+				uv2s.push_back(Vector2(offset_h + inci * adj_h, incj * height_v) + half_padding);
 			}
 
 			if (i > 0 && j > 0) {
