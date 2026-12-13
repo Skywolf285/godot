@@ -73,7 +73,7 @@ layout(set = 1, binding = 5) uniform texture2D environment;
 layout(set = 1, binding = 6) uniform texture2D area_light_atlas;
 #endif
 
-#ifdef MODE_BOUNCE_LIGHT
+#if defined(MODE_DIRECT_LIGHT) || defined(MODE_BOUNCE_LIGHT)
 layout(set = 1, binding = 7) uniform texture2DArray source_face_normal;
 #endif
 
@@ -499,7 +499,7 @@ vec2 get_vogel_disk(float p_i, float p_rotation, float p_sample_count_sqrt) {
 	return vec2(cos(theta), sin(theta)) * r;
 }
 
-void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool p_soft_shadowing, out vec3 r_light, out vec3 r_light_dir, inout uint r_noise, float p_texel_size, out float r_shadow) {
+void trace_direct_light(vec3 p_position, vec3 p_normal, vec3 p_face_normal, uint p_light_index, bool p_soft_shadowing, out vec3 r_light, out vec3 r_light_dir, inout uint r_noise, float p_texel_size, out float r_shadow) {
 	const float EPSILON = 0.00001;
 
 	r_light = vec3(0.0f);
@@ -614,7 +614,7 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 		vec3 light_to_point_tan = normalize(cross(light_to_point, light_aux));
 		vec3 light_to_point_bitan = normalize(cross(light_to_point, light_to_point_tan));
 
-		vec3 texel_center_pos = p_position + (p_normal * bake_params.bias); // Should probably use true normal.
+		vec3 texel_center_pos = p_position + (p_face_normal * bake_params.bias);
 
 		float aa_power = 0.0;
 		for (uint i = 0; i < ray_count; i++) {
@@ -854,7 +854,7 @@ vec3 trace_indirect_light(vec3 p_position, vec3 p_ray_dir, inout uint r_noise, f
 				vec3 light;
 				vec3 light_dir;
 				float shadow;
-				trace_direct_light(position, normal, i, false, light, light_dir, r_noise, p_texel_size, shadow);
+				trace_direct_light(position, normal, face_normal, i, false, light, light_dir, r_noise, p_texel_size, shadow);
 				direct_light += light * lights.data[i].indirect_energy;
 			}
 
@@ -930,6 +930,8 @@ vec3 trace_indirect_light(vec3 p_position, vec3 p_ray_dir, inout uint r_noise, f
 			vec3 norm2 = vec3(vert2.normal_xy, vert2.normal_z);
 			vec3 normal = barycentric.x * norm0 + barycentric.y * norm1 + barycentric.z * norm2;
 
+			vec3 face_normal = -normalize(cross((vert0.position - vert1.position), (vert0.position - vert2.position)));
+
 			vec3 direct_light = vec3(0.0f);
 #ifdef USE_LIGHT_TEXTURE_FOR_BOUNCES
 			direct_light += textureLod(sampler2DArray(source_light, linear_sampler), uvw, 0.0).rgb;
@@ -940,7 +942,7 @@ vec3 trace_indirect_light(vec3 p_position, vec3 p_ray_dir, inout uint r_noise, f
 				vec3 light;
 				vec3 light_dir;
 				float shadow;
-				trace_direct_light(position, normal, i, false, light, light_dir, r_noise, p_texel_size, shadow);
+				trace_direct_light(position, normal, face_normal, i, false, light, light_dir, r_noise, p_texel_size, shadow);
 				direct_light += light * lights.data[i].indirect_energy;
 			}
 
@@ -986,6 +988,8 @@ void main() {
 	vec3 position = texelFetch(sampler2DArray(source_position, linear_sampler), ivec3(atlas_pos, params.atlas_slice), 0).xyz;
 	vec4 neighbor_position = texelFetch(sampler2DArray(source_position, linear_sampler), ivec3(atlas_pos + ivec2(1, 0), params.atlas_slice), 0).xyzw;
 
+	vec3 face_normal = texelFetch(sampler2DArray(source_face_normal, linear_sampler), ivec3(atlas_pos, params.atlas_slice), 0).xyz;
+
 	if (neighbor_position.w < 0.001) {
 		// Empty texel, try again.
 		neighbor_position.xyz = texelFetch(sampler2DArray(source_position, linear_sampler), ivec3(atlas_pos + ivec2(-1, 0), params.atlas_slice), 0).xyz;
@@ -1013,7 +1017,7 @@ void main() {
 		vec3 light;
 		vec3 light_dir;
 		float shadow;
-		trace_direct_light(position, normal, i, true, light, light_dir, noise, texel_size_world_space, shadow);
+		trace_direct_light(position, normal, face_normal, i, true, light, light_dir, noise, texel_size_world_space, shadow);
 
 		if (lights.data[i].static_bake) {
 			light_for_texture += light;
