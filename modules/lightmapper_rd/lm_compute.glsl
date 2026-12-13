@@ -73,6 +73,10 @@ layout(set = 1, binding = 5) uniform texture2D environment;
 layout(set = 1, binding = 6) uniform texture2D area_light_atlas;
 #endif
 
+#ifdef MODE_BOUNCE_LIGHT
+layout(set = 1, binding = 7) uniform texture2DArray source_face_normal;
+#endif
+
 #if defined(MODE_DILATE) || defined(MODE_DENOISE) || defined(MODE_PACK_L1_COEFFS)
 layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2DArray dest_light;
 layout(set = 1, binding = 1) uniform texture2DArray source_light;
@@ -416,11 +420,8 @@ float randomize(inout uint value) {
 const float PI = 3.14159265f;
 
 // http://www.realtimerendering.com/raytracinggems/unofficial_RayTracingGems_v1.4.pdf (chapter 15)
-vec3 generate_hemisphere_cosine_weighted_direction(inout uint noise) {
-	float noise1 = randomize(noise);
-	float noise2 = randomize(noise) * 2.0 * PI;
-
-	return vec3(sqrt(noise1) * cos(noise2), sqrt(noise1) * sin(noise2), sqrt(1.0 - noise1));
+vec3 generate_hemisphere_cosine_weighted_direction(vec2 hemi_noise) {
+	return vec3(sqrt(hemi_noise.x) * cos(hemi_noise.y), sqrt(hemi_noise.x) * sin(hemi_noise.y), sqrt(1.0 - hemi_noise.x));
 }
 
 // Distribution generation adapted from "Generating uniformly distributed numbers on a sphere"
@@ -431,12 +432,31 @@ vec3 generate_sphere_uniform_direction(inout uint noise) {
 	return vec3(sin(phi) * cos(theta), sin(phi) * sin(theta), cos(phi));
 }
 
-vec3 generate_ray_dir_from_normal(vec3 normal, inout uint noise) {
+vec3 generate_ray_dir_from_normal(vec3 normal, inout uint noise, vec3 face_normal) {
+	float EPSILON = 0.001; // Higher than maybe expected because face_normal is stored in a half precision texture so for the first bounce ray so we need to account for the reduced precision.
 	vec3 v0 = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
 	vec3 tangent = normalize(cross(v0, normal));
 	vec3 bitangent = normalize(cross(tangent, normal));
 	mat3 normal_mat = mat3(tangent, bitangent, normal);
-	return normal_mat * generate_hemisphere_cosine_weighted_direction(noise);
+
+	vec2 hemi_noise = vec2(randomize(noise), randomize(noise) * 2.0 * PI);
+	vec3 dir = normal_mat * generate_hemisphere_cosine_weighted_direction(hemi_noise);
+
+	if (dot(face_normal, dir) < EPSILON) {
+		// Create new noise remapped to -1.0 to a value parallel to face_normal (minus small offset to avoid rays missing).
+		//hemi_noise.x = -1.0 + (randomize(noise) - 0.0) * (pow(dot(face_normal, dir) + hemi_noise.x, 2.0) - EPSILON - -1.0) / (1.0 - 0.0);
+		hemi_noise.x = -1.0 + randomize(noise) * (pow(dot(face_normal, dir) + hemi_noise.x, 2.0) - EPSILON + 1.0);
+		// Rotate azimuthal angle (hemi_noise.y) by 180 degrees if hemi_noise.x is negative.
+		dir = normal_mat * generate_hemisphere_cosine_weighted_direction(vec2(abs(hemi_noise.x), hemi_noise.x <= 0.0 ? hemi_noise.y + 0.5 : hemi_noise.y));
+
+		// Due to how dir is created is there a small chance for it to still go towards the triangle, especially when the angle between normal and face_normal is close to 90 degrees.
+		// In that case simply project the direction onto the face normal and add a small offset.
+		if (dot(face_normal, dir) < EPSILON) {
+			dir = normalize((dir - face_normal * dot(dir, face_normal)) + face_normal * EPSILON);
+		}
+	}
+
+	return dir;
 }
 
 #if defined(MODE_DIRECT_LIGHT) || defined(MODE_BOUNCE_LIGHT) || defined(MODE_LIGHT_PROBES)
@@ -822,6 +842,8 @@ vec3 trace_indirect_light(vec3 p_position, vec3 p_ray_dir, inout uint r_noise, f
 			vec3 norm2 = vec3(vert2.normal_xy, vert2.normal_z);
 			vec3 normal = barycentric.x * norm0 + barycentric.y * norm1 + barycentric.z * norm2;
 
+			vec3 face_normal = -normalize(cross((vert0.position - vert1.position), (vert0.position - vert2.position)));
+
 			vec3 direct_light = vec3(0.0f);
 #ifdef USE_LIGHT_TEXTURE_FOR_BOUNCES
 			direct_light += textureLod(sampler2DArray(source_light, linear_sampler), uvw, 0.0).rgb;
@@ -874,7 +896,7 @@ vec3 trace_indirect_light(vec3 p_position, vec3 p_ray_dir, inout uint r_noise, f
 			throughput *= 1.0 / p;
 
 			// Generate a new ray direction for the next bounce from this surface's normal.
-			ray_dir = generate_ray_dir_from_normal(normal, r_noise);
+			ray_dir = generate_ray_dir_from_normal(normal, r_noise, face_normal);
 		} else if (trace_result == RAY_MISS) {
 			// Look for the environment color and stop bouncing.
 			light += throughput * trace_environment_color(ray_dir);
@@ -1083,9 +1105,10 @@ void main() {
 	int neighbor_offset = atlas_pos.x < bake_params.atlas_size.x - 1 ? 1 : -1;
 	vec3 neighbor_position = texelFetch(sampler2DArray(source_position, linear_sampler), ivec3(atlas_pos + ivec2(neighbor_offset, 0), params.atlas_slice), 0).xyz;
 	float texel_size_world_space = distance(position, neighbor_position);
+	vec3 face_normal = texelFetch(sampler2DArray(source_face_normal, linear_sampler), ivec3(atlas_pos, params.atlas_slice), 0).xyz;
 	uint noise = random_seed(ivec3(params.ray_from, atlas_pos));
 	for (uint i = params.ray_from; i < params.ray_to; i++) {
-		vec3 ray_dir = generate_ray_dir_from_normal(normal, noise);
+		vec3 ray_dir = generate_ray_dir_from_normal(normal, noise, face_normal);
 		vec3 light = trace_indirect_light(position, ray_dir, noise, texel_size_world_space);
 
 #ifdef USE_SH_LIGHTMAPS
@@ -1243,7 +1266,7 @@ void main() {
 	position_alpha.xyz = vertex_pos;
 
 	imageStore(position, ivec3(atlas_pos, params.atlas_slice), position_alpha);
-	imageStore(unocclude, ivec3(atlas_pos, params.atlas_slice), vec4(position_alpha.xyz, unocclude_mask));
+	imageStore(unocclude, ivec3(atlas_pos, params.atlas_slice), vec4(face_normal, unocclude_mask));
 
 #endif
 
